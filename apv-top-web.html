@@ -375,6 +375,7 @@
       <h2>Mi cuenta</h2>
       <form id="settingsForm" class="mt">
         <div class="field"><label for="setName">Tu nombre</label><input id="setName" type="text" autocomplete="name" placeholder="Ej. Ricardo" /></div>
+        <div class="field"><label for="setBiz">Nombre de tu negocio</label><input id="setBiz" type="text" autocomplete="organization" placeholder="Ej. Mitsubishi González Gallo" /></div>
         <div class="field"><label for="setEmail">Correo de tu cuenta</label><input id="setEmail" type="email" autocomplete="email" placeholder="tucorreo@gmail.com" /></div>
         <div class="field">
           <label>Abrir mensajes con</label>
@@ -435,7 +436,7 @@
 
     <div class="card">
       <h2>Respaldo de mis datos</h2>
-      <p class="hint">Con sesión iniciada, tus prospectos, catálogo y plantillas se respaldan solos en tu nube. Aun así, exporta un respaldo en JSON de vez en cuando, o antes de cambiar de equipo.</p>
+      <p class="hint">Con sesión iniciada, todo se respalda solo en tu nube: prospectos, ventas, meta, academia, catálogo, plantillas y ajustes. Aun así, exporta un respaldo en JSON de vez en cuando, o antes de cambiar de equipo.</p>
       <div class="row mt">
         <button class="btn grow" id="exportBtn">Exportar respaldo</button>
         <label class="btn grow" for="importFile" style="margin:0; cursor:pointer;">Importar respaldo</label>
@@ -640,7 +641,7 @@ function daysBetween(a,b){ return Math.round((new Date(b+"T12:00:00") - new Date
 
 function defaults(){
   return {
-    settings:{ name:"", email:"", wa:"wa", alarm:"08:00" },
+    settings:{ name:"", negocio:"", email:"", wa:"wa", alarm:"08:00" },
     catalog:[
       { brand:"Mitsubishi", models:["Outlander","Outlander PHEV","L200","Eclipse Cross","Xpander","Mirage G4"] },
       { brand:"Nissan", models:["Versa","Sentra","March","Kicks","Frontier","X-Trail","Magnite"] }
@@ -1124,6 +1125,7 @@ function openLesson(id){
 function isMaster(){ return MASTERS.indexOf((S.settings.email||"").trim().toLowerCase()) >= 0; }
 function renderMas(){
   document.getElementById("setName").value = S.settings.name || "";
+  document.getElementById("setBiz").value = S.settings.negocio || "";
   document.getElementById("setEmail").value = S.settings.email || "";
   document.getElementById("setAlarm").value = S.settings.alarm || "08:00";
   document.querySelectorAll("#waSeg button").forEach(function(b){ b.classList.toggle("on", b.dataset.wa === S.settings.wa); });
@@ -1166,6 +1168,7 @@ document.querySelectorAll("#waSeg button").forEach(function(b){ b.addEventListen
 document.getElementById("settingsForm").addEventListener("submit", function(e){
   e.preventDefault();
   S.settings.name = document.getElementById("setName").value.trim();
+  S.settings.negocio = document.getElementById("setBiz").value.trim();
   S.settings.email = document.getElementById("setEmail").value.trim();
   S.settings.alarm = document.getElementById("setAlarm").value || "08:00";
   save(); if(typeof cloudUpdateProfile === "function") cloudUpdateProfile(); toast(isMaster() ? "✔ Cuenta propietaria reconocida: acceso total sin costo." : "Ajustes guardados ✔"); render();
@@ -1565,16 +1568,15 @@ function render(){
    NUBE — Firebase (proyecto apv-top-c6c13, plan gratuito Spark)
    localStorage sigue siendo la caché inmediata: la app abre
    instantánea y funciona sin conexión y sin sesión. Con sesión
-   de Google, prospectos, catálogo, plantillas y seguimientos se
-   respaldan en Firestore y se escuchan en tiempo real.
-   Ventas, meta, academia y ajustes menores se quedan locales
-   por ahora (las reglas publicadas no tienen colección para
-   ellos); nada de eso se pierde: vive en localStorage como antes.
+   de Google, TODO se respalda en Firestore y se escucha en
+   tiempo real: prospectos, catálogo, plantillas, seguimientos,
+   ventas (sales), meta mensual/racha/tareas (goals), progreso
+   de academia (academy) y ajustes (settings).
    ============================================================ */
 var firebaseConfig = { apiKey: "AIzaSyAWsHXWa_9PPc4eqnlZBf0S1t7nGK96vBE", authDomain: "apv-top-c6c13.firebaseapp.com", projectId: "apv-top-c6c13", storageBucket: "apv-top-c6c13.firebasestorage.app", messagingSenderId: "782608024816", appId: "1:782608024816:web:9ad40cbe8782e8dd56ae35" };
 var FB = { ready:false, state:"loading", auth:null, db:null, user:null,
   unsubs:[], fuUnsubs:{}, followUps:{},
-  known:{ prospects:{}, catalog:{}, templates:{} },
+  known:{ prospects:{}, catalog:{}, templates:{}, sales:{} },
   applyingRemote:false, pushTimer:null, pushQueued:false,
   migrationPending:null, holdInbound:false, migrated:false,
   syncMsg:"", errorToastShown:false };
@@ -1597,13 +1599,13 @@ function ensureUserDoc(user){
   return ref.get().then(function(snap){
     if(!snap.exists){
       /* Nunca se escriben plan / estadoSuscripcion / venceEl desde el cliente. */
-      return ref.set({ nombre: user.displayName || S.settings.name || "", negocio: "", telefono: "", giro: "", etiquetas: [], guardarEnAgenda: false, actualizadoAt: fbTs() });
+      return ref.set({ nombre: user.displayName || S.settings.name || "", negocio: S.settings.negocio || "", telefono: "", giro: "", etiquetas: [], guardarEnAgenda: false, actualizadoAt: fbTs() });
     }
   }).catch(function(e){ fbError(e); });
 }
 function cloudUpdateProfile(){
   if(!FB.user || !FB.db) return;
-  FB.db.collection("users").doc(FB.user.uid).set({ nombre: S.settings.name || "", actualizadoAt: fbTs() }, { merge: true }).catch(function(e){ fbError(e); });
+  FB.db.collection("users").doc(FB.user.uid).set({ nombre: S.settings.name || "", negocio: S.settings.negocio || "", actualizadoAt: fbTs() }, { merge: true }).catch(function(e){ fbError(e); });
 }
 
 /* ---------- Mapeos local <-> Firestore ---------- */
@@ -1616,6 +1618,15 @@ function docToProspect(id, d){
   return { id: id, name: d.name || "", phone: d.phone || "", product: d.product || "", stage: d.stage || "Nuevo",
     nextFollow: d.nextFollow || "", notes: d.notes || "", createdAt: d.createdAt || todayStr(),
     lastContact: d.lastContact || "", touches: d.touches || 0 };
+}
+function saleToDoc(s){
+  return cleanObj({ prospectId: s.prospectId || "", amount: Number(s.amount) || 0, term: (s.term === undefined ? null : s.term),
+    product: s.product || "", date: s.date || todayStr(), actualizadoAt: fbTs() });
+}
+function docToSale(id, d){
+  return { id: id, prospectId: d.prospectId || "", amount: Number(d.amount) || 0,
+    term: (d.term === undefined || d.term === null) ? null : d.term,
+    product: d.product || "", date: d.date || todayStr() };
 }
 function catDocId(brand){
   var slug = flat(brand || "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -1660,6 +1671,16 @@ function cloudPushAll(){
   var localT = {};
   S.templates.forEach(function(t){ localT[t.id] = 1; jobs.push(tRef.doc(t.id).set({ name: t.name || "", text: t.text || "", actualizadoAt: fbTs() }, { merge: true })); });
   Object.keys(FB.known.templates).forEach(function(id){ if(!localT[id]) jobs.push(tRef.doc(id).delete()); });
+  var sRef = FB.db.collection(base + "/sales");
+  var localS = {};
+  S.sales.forEach(function(s){ localS[s.id] = 1; jobs.push(sRef.doc(s.id).set(saleToDoc(s), { merge: true })); });
+  Object.keys(FB.known.sales).forEach(function(id){ if(!localS[id]) jobs.push(sRef.doc(id).delete()); });
+  var gRef = FB.db.collection(base + "/goals");
+  var gMonth = S.goal.month || monthKey();
+  jobs.push(gRef.doc(gMonth).set({ units: S.goal.units || 0, workdays: S.goal.workdays || 0, month: gMonth, streak: S.goal.streak || 0, actualizadoAt: fbTs() }, { merge: true }));
+  jobs.push(gRef.doc("tasks-" + S.tasksDone.date).set({ date: S.tasksDone.date, ids: S.tasksDone.ids || [], actualizadoAt: fbTs() }, { merge: true }));
+  jobs.push(FB.db.collection(base + "/academy").doc("progress").set({ xp: S.xp || 0, lessonsDone: S.lessonsDone || {}, actualizadoAt: fbTs() }, { merge: true }));
+  jobs.push(FB.db.collection(base + "/settings").doc("main").set({ name: S.settings.name || "", negocio: S.settings.negocio || "", wa: S.settings.wa || "wa", alarm: S.settings.alarm || "08:00", actualizadoAt: fbTs() }, { merge: true }));
   FB.syncMsg = "Sincronizando con tu nube…";
   renderCloudUI();
   return Promise.all(jobs).then(function(){
@@ -1720,22 +1741,87 @@ function attachListeners(){
       FB.applyingRemote = true; S.templates = remote; saveLocal(); render(); FB.applyingRemote = false;
     }
   }, function(e){ fbError(e); }));
+
+  FB.unsubs.push(FB.db.collection(base + "/sales").onSnapshot(function(snap){
+    var known = {}; snap.forEach(function(d){ known[d.id] = 1; }); FB.known.sales = known;
+    if(FB.holdInbound) { renderCloudUI(); return; }
+    if(snap.empty && S.sales.length && !FB.migrated) return;
+    var remote = []; snap.forEach(function(d){ remote.push(docToSale(d.id, d.data())); });
+    if(FB.migrationPending === "merge"){
+      var rIds = {}; remote.forEach(function(s){ rIds[s.id] = 1; });
+      remote = remote.concat(S.sales.filter(function(s){ return !rIds[s.id]; }));
+    }
+    remote.sort(function(a, b){ return a.id < b.id ? -1 : 1; });
+    var localSorted = S.sales.slice().sort(function(a, b){ return a.id < b.id ? -1 : 1; });
+    if(!sameJson(remote, localSorted)){
+      FB.applyingRemote = true; S.sales = remote; saveLocal(); render(); FB.applyingRemote = false;
+    }
+    renderCloudUI();
+  }, function(e){ fbError(e); }));
+
+  FB.unsubs.push(FB.db.collection(base + "/goals").onSnapshot(function(snap){
+    var mk = monthKey(), goalDoc = null, tasksDoc = null;
+    snap.forEach(function(d){
+      if(d.id === mk) goalDoc = d.data();
+      else if(d.id === "tasks-" + todayStr()) tasksDoc = d.data();
+    });
+    var changed = false;
+    if(goalDoc){
+      var rg = { units: goalDoc.units || 0, workdays: goalDoc.workdays || 0, month: goalDoc.month || mk, streak: goalDoc.streak || 0 };
+      var lg = { units: S.goal.units || 0, workdays: S.goal.workdays || 0, month: S.goal.month || mk, streak: S.goal.streak || 0 };
+      if(rg.month === mk && !sameJson(rg, lg)){ S.goal = rg; changed = true; }
+    }
+    if(tasksDoc && tasksDoc.date === todayStr()){
+      var rt = { date: tasksDoc.date, ids: Array.isArray(tasksDoc.ids) ? tasksDoc.ids : [] };
+      if(!sameJson(rt, S.tasksDone)){ S.tasksDone = rt; changed = true; }
+    }
+    if(changed){ FB.applyingRemote = true; saveLocal(); render(); FB.applyingRemote = false; }
+  }, function(e){ fbError(e); }));
+
+  FB.unsubs.push(FB.db.collection(base + "/academy").doc("progress").onSnapshot(function(doc){
+    if(!doc.exists) return;
+    var d = doc.data();
+    var remote = { xp: d.xp || 0, lessonsDone: d.lessonsDone || {} };
+    if(!sameJson(remote, { xp: S.xp || 0, lessonsDone: S.lessonsDone || {} })){
+      FB.applyingRemote = true; S.xp = remote.xp; S.lessonsDone = remote.lessonsDone; saveLocal(); render(); FB.applyingRemote = false;
+    }
+  }, function(e){ fbError(e); }));
+
+  FB.unsubs.push(FB.db.collection(base + "/settings").doc("main").onSnapshot(function(doc){
+    if(!doc.exists) return;
+    var d = doc.data();
+    var remote = { name: d.name || "", negocio: d.negocio || "", wa: d.wa || "wa", alarm: d.alarm || "08:00" };
+    var local = { name: S.settings.name || "", negocio: S.settings.negocio || "", wa: S.settings.wa || "wa", alarm: S.settings.alarm || "08:00" };
+    if(!sameJson(remote, local)){
+      FB.applyingRemote = true;
+      S.settings.name = remote.name; S.settings.negocio = remote.negocio; S.settings.wa = remote.wa; S.settings.alarm = remote.alarm;
+      saveLocal(); render(); FB.applyingRemote = false;
+    }
+  }, function(e){ fbError(e); }));
 }
 function stopSync(){
   FB.unsubs.forEach(function(u){ try{ u(); }catch(e){} }); FB.unsubs = [];
   Object.keys(FB.fuUnsubs).forEach(function(k){ try{ FB.fuUnsubs[k](); }catch(e){} }); FB.fuUnsubs = {}; FB.followUps = {};
-  FB.known = { prospects:{}, catalog:{}, templates:{} };
+  FB.known = { prospects:{}, catalog:{}, templates:{}, sales:{} };
   FB.migrationPending = null; FB.holdInbound = false;
 }
 function startSync(){
   stopSync();
   try{ FB.migrated = localStorage.getItem("apvtop_cloud_" + FB.user.uid) === "1"; }catch(e){ FB.migrated = false; }
-  FB.db.collection(cloudBase() + "/prospects").get().then(function(snap){
-    if(snap.empty && S.prospects.length > 0 && !FB.migrated){ FB.migrationPending = "upload"; FB.holdInbound = true; }
-    else if(!snap.empty && !FB.migrated){
-      var cloudIds = {}; snap.forEach(function(d){ cloudIds[d.id] = 1; });
+  var base = cloudBase();
+  Promise.all([
+    FB.db.collection(base + "/prospects").get(),
+    FB.db.collection(base + "/sales").get()
+  ]).then(function(res){
+    var pSnap = res[0], sSnap = res[1];
+    var localHas = S.prospects.length > 0 || S.sales.length > 0;
+    if(pSnap.empty && sSnap.empty && localHas && !FB.migrated){ FB.migrationPending = "upload"; FB.holdInbound = true; }
+    else if(!FB.migrated){
+      var cloudIds = {}; pSnap.forEach(function(d){ cloudIds[d.id] = 1; });
       var extras = S.prospects.filter(function(p){ return !cloudIds[p.id]; });
-      if(extras.length) FB.migrationPending = "merge";
+      var sIds = {}; sSnap.forEach(function(d){ sIds[d.id] = 1; });
+      var sExtras = S.sales.filter(function(s){ return !sIds[s.id]; });
+      if(extras.length || sExtras.length) FB.migrationPending = "merge";
     }
     attachListeners();
     attachFollowUpListeners();
@@ -1747,11 +1833,11 @@ function startSync(){
 /* ---------- Migración con confirmación del usuario ---------- */
 function openMigrate(){
   var mode = FB.migrationPending || "upload";
-  var n = S.prospects.length;
+  var n = S.prospects.length + S.sales.length;
   document.getElementById("migrateTitle").textContent = mode === "merge" ? "Combinar este equipo con tu nube 🔀" : "Respaldar tus datos en la nube ☁️";
   document.getElementById("migrateText").textContent = mode === "merge"
     ? "Ya tienes datos guardados en tu nube y también prospectos guardados solo en este equipo. Si combinas, se suben los de este equipo y no se pierde ninguno de los dos lados."
-    : "Tienes " + n + " prospecto(s) guardados solo en este equipo. ¿Los subimos a tu cuenta en la nube para que queden respaldados y los veas en todos tus dispositivos?";
+    : "Tienes " + n + " registro(s) (prospectos y ventas) guardados solo en este equipo. ¿Los subimos a tu cuenta en la nube para que queden respaldados y los veas en todos tus dispositivos?";
   document.getElementById("migrateYesBtn").textContent = mode === "merge" ? "Sí, combinar y subir" : "Sí, subir mis datos";
   document.getElementById("migrateCloudBtn").hidden = mode !== "merge";
   openOverlay("migrateOverlay");
@@ -1827,7 +1913,7 @@ function renderCloudUI(){
   if(!FB.user){
     var wvNote = wv ? '<p class="hint mt">Estás dentro de la app instalada: Google bloquea su inicio de sesión ahí. Para entrar a tu nube, abre la versión web en tu navegador (Safari o Chrome) e inicia sesión ahí; aquí puedes seguir trabajando en modo local.</p>' : "";
     if(banner) banner.innerHTML = '<div class="alert amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.5 1.5A4 4 0 0 0 7 19h10.5z"/></svg><div class="grow"><b>Estás en modo local.</b> Tus datos se guardan solo en este equipo. Inicia sesión con Google para respaldarlos en la nube y verlos en todos tus dispositivos.</div><button class="btn small" data-cloud="login">Entrar</button></div>';
-    if(body) body.innerHTML = '<p class="hint">Sin sesión iniciada: trabajas en <b>modo local</b> y todo se guarda en este equipo. Con tu cuenta de Google, tus prospectos, tu catálogo y tus plantillas se respaldan en la nube (sin costo) y se sincronizan entre tus dispositivos.</p>' +
+    if(body) body.innerHTML = '<p class="hint">Sin sesión iniciada: trabajas en <b>modo local</b> y todo se guarda en este equipo. Con tu cuenta de Google, todo se respalda en la nube (sin costo) y se sincroniza entre tus dispositivos: prospectos, ventas, meta, academia, catálogo, plantillas y ajustes.</p>' +
       '<button class="gbtn mt" data-cloud="login">' + GOOGLE_G + 'Continuar con Google</button>' + wvNote +
       '<p class="sync-line">APV TOP Web · versión 1.2 · Nube con Firebase, plan gratuito.</p>';
     wireCloudButtons(banner); wireCloudButtons(body);
@@ -1837,13 +1923,13 @@ function renderCloudUI(){
   var dispName = u.displayName || S.settings.name || "Tu cuenta";
   var avatar = u.photoURL ? '<img src="' + esc(u.photoURL) + '" alt="" referrerpolicy="no-referrer" />' : '<div class="cloud-ava">' + esc(initials(dispName)) + "</div>";
   var migBtn = FB.migrationPending ? '<button class="btn gold block mt" data-cloud="migrate">☁️ Revisar el respaldo de este equipo</button>' : "";
-  if(banner) banner.innerHTML = '<div class="alert green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.5 1.5A4 4 0 0 0 7 19h10.5z"/></svg><div class="grow"><b>Nube activa.</b> Sesión de ' + esc(u.email || "") + '. Tus prospectos se respaldan solos.' + (FB.syncMsg ? '<br><small>' + esc(FB.syncMsg) + "</small>" : "") + "</div></div>" + (FB.migrationPending ? '<button class="btn gold block" data-cloud="migrate" style="margin-bottom:14px;">☁️ Tienes datos de este equipo por respaldar — revísalo aquí</button>' : "");
+  if(banner) banner.innerHTML = '<div class="alert green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.5 1.5A4 4 0 0 0 7 19h10.5z"/></svg><div class="grow"><b>Nube activa.</b> Sesión de ' + esc(u.email || "") + '. Todo se respalda solo: prospectos, ventas, meta y academia.' + (FB.syncMsg ? '<br><small>' + esc(FB.syncMsg) + "</small>" : "") + "</div></div>" + (FB.migrationPending ? '<button class="btn gold block" data-cloud="migrate" style="margin-bottom:14px;">☁️ Tienes datos de este equipo por respaldar — revísalo aquí</button>' : "");
   if(body) body.innerHTML = '<div class="cloud-user">' + avatar + '<div class="grow"><b>' + esc(dispName) + '</b><br><small style="color:var(--muted); font-weight:600;">' + esc(u.email || "") + '</small></div><span class="streak">☁️ En la nube</span></div>' +
     (isMaster() ? '<p class="hint mt">Esta es una <b>cuenta propietaria</b>: acceso total sin costo, también con tu sesión de Google.</p>' : "") +
     '<p class="sync-line">' + esc(FB.syncMsg || "Tus cambios se suben solos unos segundos después de hacerlos, y los cambios de tus otros dispositivos llegan en tiempo real.") + "</p>" +
     migBtn +
     '<div class="row mt"><button class="btn grow" data-cloud="sync">Sincronizar ahora</button><button class="btn grow" data-cloud="logout">Cerrar sesión</button></div>' +
-    '<p class="sync-line">APV TOP Web · versión 1.2 · Nube con Firebase, plan gratuito. Ventas, meta y academia se guardan por ahora en este equipo.</p>';
+    '<p class="sync-line">APV TOP Web · versión 1.2 · Nube con Firebase, plan gratuito: se respalda todo — prospectos, ventas, meta, academia, catálogo, plantillas y ajustes.</p>';
   wireCloudButtons(banner); wireCloudButtons(body);
 }
 
